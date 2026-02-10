@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Niko Monitor</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .icon-btn svg { width: 16px; height: 16px; stroke-width: 1.8; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+        :root {
+            --bg: #070b14;
+            --card-bg: rgba(19, 26, 43, 0.9);
+            --border: rgba(255, 255, 255, 0.08);
+            --text-muted: #9aa5c4;
+            --accent: #7c5dff;
+            --accent-2: #4dd0f9;
+        }
+        * { box-sizing: border-box; }
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: radial-gradient(circle at top, #14213d 0%, #05060d 45%, #020205 100%);
+            color: #f6f8ff; 
+            padding: 30px; 
+            min-height: 100vh;
+        }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 25px; }
+        .card { 
+            background: var(--card-bg); 
+            border-radius: 18px; 
+            padding: 22px 24px; 
+            border: 1px solid var(--border);
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.35);
+            backdrop-filter: blur(18px);
+            position: relative;
+            overflow: hidden;
+        }
+        .card:before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(120deg, rgba(124,93,255,.15), rgba(77,208,249,.08));
+            opacity: 0;
+            transition: opacity .3s;
+        }
+        .card:hover:before { opacity: 1; }
+        .card > * { position: relative; }
+        .status-dot {
+            width: 12px; height: 12px; border-radius: 50%;
+            background: #444; box-shadow: 0 0 12px currentColor;
+        }
+        .status-dot.online { background: #4fffb0; }
+        .status-dot.offline { background: #ff6b6b; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+        h2 { margin: 0; font-size: 1.25em; font-weight: 600; }
+        .card-subtitle { color: var(--text-muted); font-size: 0.85em; margin-top: 4px; }
+        .specs { color: var(--text-muted); font-size: 0.9em; margin-bottom: 18px; line-height: 1.5; }
+        .metrics { font-size: 0.95em; }
+        .metric { display: flex; justify-content: space-between; margin: 12px 0; font-weight: 500; }
+        .bar-bg { background: rgba(255,255,255,0.06); height: 8px; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+        .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); width: 0%; transition: width 0.4s; }
+        .disk-fill { background: linear-gradient(90deg, #ffb347, #ff7b02); }
+        input, button { padding: 10px 12px; border-radius: 10px; border: none; font-family: inherit; }
+        button { background: linear-gradient(90deg, var(--accent), var(--accent-2)); color: white; cursor: pointer; font-weight: 600; transition: transform 0.2s ease; }
+        button:hover { transform: translateY(-1px) scale(1.01); }
+        canvas { margin-top: 20px; max-height: 110px; }
+        .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+        .metric-pill { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.05); border-radius: 14px; padding: 12px; }
+        .metric-pill span { display: block; }
+        .metric-pill span:first-child { color: var(--text-muted); font-size: 0.8em; }
+        .metric-pill span:last-child { font-size: 1.1em; font-weight: 600; margin-top: 6px; }
+
+        /* Header & Modal Styles */
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+        .header h1 { margin: 0; font-size: 1.8em; font-weight: 600; }
+        .header-actions { display: flex; gap: 12px; align-items: center; }
+        .summary-chip { background: rgba(255,255,255,0.08); color: var(--text-muted); padding: 10px 16px; border-radius: 999px; font-size: 0.85em; border: 1px solid rgba(255,255,255,0.08); }
+        .add-btn { width: 46px; height: 46px; border-radius: 14px; display: flex; justify-content: center; align-items: center; font-size: 1.6em; box-shadow: 0 10px 25px rgba(124,93,255,0.35); }
+        
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.65); backdrop-filter: blur(4px); transition: opacity 0.3s ease; }
+        .modal-content { background-color: #0f172a; margin: 10% auto; padding: 30px 28px; border: 1px solid rgba(255,255,255,0.05); width: min(420px, 90%); border-radius: 20px; text-align: left; position: relative; transform: translateY(40px); opacity: 0; transition: all 0.35s; box-shadow: 0 30px 60px rgba(0,0,0,0.45); }
+        .modal.show { display: block; }
+        .modal.show .modal-content { transform: translateY(0); opacity: 1; }
+        .close { color: #aaa; font-size: 28px; font-weight: bold; cursor: pointer; position: absolute; right: 20px; top: 14px; }
+        .close:hover { color: #fff; }
+        .modal input { width: 100%; margin: 10px 0 18px; padding: 12px 14px; background: rgba(255,255,255,0.05); color: #fff; border: 1px solid rgba(255,255,255,0.08); }
+        .modal button { width: 100%; padding: 12px; margin-top: 8px; }
+        .helper-box { text-align: left; background: rgba(255,255,255,0.04); padding: 14px; border-radius: 12px; font-size: 0.85em; color: var(--text-muted); border: 1px solid rgba(255,255,255,0.05); }
+        .helper-box code { display:block; background:#050b16; padding:8px 10px; border-radius:10px; margin:10px 0; user-select:all; }
+        .service-chip { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.04); margin:6px 0; }
+        .service-chip span { font-weight:500; }
+        .service-chip small { text-transform:uppercase; letter-spacing:0.08em; font-size:0.7em; color:var(--text-muted); }
+        .service-chip .status-pill { padding:4px 10px; border-radius:999px; font-size:0.75em; font-weight:600; }
+        .status-pill.online { background: rgba(79, 255, 176, 0.15); color: #4fffb0; }
+        .status-pill.offline { background: rgba(255, 107, 107, 0.18); color: #ff6b6b; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1>🐈‍⬛ Niko Monitor</h1>
+            <p style="color:var(--text-muted); margin:6px 0 0; font-size:0.95em;">Unified observability for local hub and remote agents</p>
+        </div>
+        <div class="header-actions">
+            <div class="summary-chip">Realtime refresh • 3s cadence</div>
+            <div class="add-btn" onclick="openModal()">+</div>
+        </div>
+    </div>
+    
+    <div id="servers" class="grid">
+        <!-- Local Server -->
+        <div class="card" id="local-card">
+            <div class="card-header">
+                <div>
+                    <h2>Local Server</h2>
+                    <p class="card-subtitle">Primary hub</p>
+                </div>
+                <div class="status-dot"></div>
+            </div>
+            <div class="specs"></div>
+            <div class="metrics">Loading...</div>
+            <canvas id="chart-local-card"></canvas>
+        </div>
+        
+        <!-- Remote Servers -->
+        <% remotes.forEach((r, i) => { %>
+            <div class="card" id="remote-<%= i %>" data-index="<%= i %>">
+                <div class="card-header">
+                    <div>
+                        <h2 style="display:flex; gap:8px; align-items:center;">
+                            <span><%= r.name %></span>
+                            <small class="card-subtitle" style="margin:0;">Remote agent</small>
+                        </h2>
+                    </div>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <button class="icon-btn" onclick="renameRemote(<%= i %>, '<%= r.name %>')" style="background:rgba(255,255,255,0.08); font-size:0.85em; display:flex; align-items:center; justify-content:center; padding:8px;">
+                            <i data-lucide="edit-3"></i>
+                        </button>
+                        <button class="icon-btn" onclick="deleteRemote(<%= i %>)" style="background:rgba(255,255,255,0.08); font-size:0.85em; display:flex; align-items:center; justify-content:center; padding:8px;">
+                            <i data-lucide="trash-2"></i>
+                        </button>
+                        <div class="status-dot"></div>
+                    </div>
+                </div>
+                <div class="specs"></div>
+                <div class="metrics">Connecting...</div>
+                <canvas id="chart-remote-<%= i %>"></canvas>
+            </div>
+        <% }); %>
+    </div>
+
+    <!-- Modal -->
+    <div id="addModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal()">&times;</span>
+            <h3>Add Remote Agent</h3>
+            
+            <div style="text-align: left; background: #333; padding: 10px; border-radius: 6px; margin-bottom: 15px; font-size: 0.85em; color: #ccc;">
+                <strong>1. Run on Remote VPS:</strong><br>
+                <code style="display:block; background:#000; padding:5px; margin:5px 0; border-radius:4px; user-select:all; cursor:pointer;" onclick="navigator.clipboard.writeText(this.innerText); alert('Copied!')">curl -sL http://<%= headers.host %>/install.sh | bash</code>
+                <strong>2. Enter Details Below:</strong>
+            </div>
+
+            <form id="addForm">
+                <input type="text" id="rName" placeholder="Name (e.g. Worker 1)" required>
+                <input type="text" id="rUrl" placeholder="URL (e.g. http://1.2.3.4:3001)" required>
+                <input type="text" id="rKey" placeholder="Key (default: niko-secret)" value="niko-secret">
+                <button type="submit">Add Server</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const charts = {};
+        const modal = document.getElementById('addModal');
+
+        function openModal() { 
+            modal.style.display = 'block';
+            setTimeout(() => modal.classList.add('show'), 10);
+        }
+        function closeModal() { 
+            modal.classList.remove('show');
+            setTimeout(() => modal.style.display = 'none', 300);
+        }
+        window.onclick = function(event) { if (event.target == modal) closeModal(); }
+
+        function initChart(id) {
+            const ctx = document.getElementById('chart-' + id).getContext('2d');
+            charts[id] = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [
+                        { label: 'CPU', data: [], borderColor: '#2196f3', borderWidth: 1, fill: false, pointRadius: 0 },
+                        { label: 'RAM', data: [], borderColor: '#4caf50', borderWidth: 1, fill: false, pointRadius: 0 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        x: { display: false },
+                        y: { min: 0, max: 100, grid: { color: '#444' } }
+                    },
+                    plugins: { 
+                        legend: { 
+                            display: true,
+                            labels: { color: '#bbb', boxWidth: 8, padding: 6, font: { size: 10 } }
+                        } 
+                    }
+                }
+            });
+        }
+
+        function updateChart(id, cpu, mem) {
+            if (!charts[id]) initChart(id);
+            const chart = charts[id];
+            
+            const now = new Date().toLocaleTimeString();
+            chart.data.labels.push(now);
+            chart.data.datasets[0].data.push(cpu);
+            chart.data.datasets[1].data.push(mem);
+
+            if (chart.data.labels.length > 20) {
+                chart.data.labels.shift();
+                chart.data.datasets[0].data.shift();
+                chart.data.datasets[1].data.shift();
+            }
+            chart.update();
+        }
+
+        function updateCard(id, data) {
+            const card = document.getElementById(id);
+            if (!card) return;
+            
+            const status = card.querySelector('.status-dot');
+            const metrics = card.querySelector('.metrics');
+            const specs = card.querySelector('.specs');
+            
+            if (!data.online) {
+                if (status) status.className = 'status-dot offline';
+                metrics.innerHTML = `<span style="color:#ff6b6b; font-weight:600;">Offline: ${data.error || 'Timeout'}</span>`;
+                return;
+            }
+
+            if (status) status.className = 'status-dot online';
+            
+            // Update Specs
+            if (specs) {
+                specs.innerHTML = `
+                    <span style="display:block;">OS • <strong>${data.stats.os_distro || 'Unknown'}</strong></span>
+                    <span style="display:block;">CPU • <strong>${data.stats.cpu_brand || 'Unknown'} (${data.stats.cpu_cores || '?' } cores)</strong></span>
+                `;
+            }
+
+            const cpu = Math.round(data.stats.cpu_load);
+            const mem = Math.round((data.stats.mem_used / data.stats.mem_total) * 100);
+            const swapTotalGb = Math.round(data.stats.swap_total / 1024 / 1024 / 1024);
+            const swapPercent = data.stats.swap_total > 0 ? Math.round((data.stats.swap_used / data.stats.swap_total) * 100) : 0;
+            const disk = Math.round(data.stats.disk.use || 0);
+            
+            // Network
+            const rx = data.stats.network ? (data.stats.network.rx_sec / 1024).toFixed(1) : 0;
+            const tx = data.stats.network ? (data.stats.network.tx_sec / 1024).toFixed(1) : 0;
+
+            // Build PM2 List
+            let pm2Html = '';
+            if (data.stats.pm2 && data.stats.pm2.length > 0) {
+                pm2Html = `<div style="margin-top:22px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <small style="letter-spacing:0.08em; text-transform:uppercase; color:var(--text-muted);">PM2 Apps</small>
+                    </div>
+                `;
+                data.stats.pm2.forEach(p => {
+                    const statusColor = p.status === 'online' ? '#4fffb0' : '#ff6b6b';
+                    const memMb = Math.round(p.memory / 1024 / 1024);
+                    const isOnline = p.status === 'online';
+                    const target = id.includes('remote') ? id.split('-')[1] : 'local';
+                    pm2Html += `
+                        <div class="service-chip">
+                            <div>
+                                <span>${p.name}</span>
+                                <small>${memMb} MB</small>
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <span class="status-pill ${isOnline ? 'online' : 'offline'}">${p.status}</span>
+                                <button class="icon-btn" onclick="pm2Action('${target}', '${p.id}', '${isOnline ? 'restart' : 'start'}')" style="padding:6px 10px; font-size:0.8em;">
+                                    <i data-lucide="rotate-cw"></i>
+                                </button>
+                                <button class="icon-btn" onclick="pm2Action('${target}', '${p.id}', 'stop')" style="padding:6px 10px; font-size:0.8em; background:rgba(255,107,107,0.2);">
+                                    <i data-lucide="pause"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                });
+                pm2Html += `</div>`;
+            } else if (data.stats.pm2) {
+                pm2Html = `<div style="margin-top:20px; color:var(--text-muted); font-size:0.85em;">No PM2 apps found</div>`;
+            }
+            
+            let serviceHtml = '';
+            if (data.stats.services && data.stats.services.length > 0) {
+                serviceHtml = `<div style="margin-top:18px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                        <small style="letter-spacing:0.08em; text-transform:uppercase; color:var(--text-muted);">Systemd Services</small>
+                    </div>
+                `;
+                data.stats.services.forEach(svc => {
+                    const isActive = svc.status === 'active';
+                    serviceHtml += `
+                        <div class="service-chip">
+                            <div>
+                                <span>${svc.name}</span>
+                                <small>Status</small>
+                            </div>
+                            <span class="status-pill ${isActive ? 'online' : 'offline'}">${svc.status}</span>
+                        </div>
+                    `;
+                });
+                serviceHtml += `</div>`;
+            }
+
+            metrics.innerHTML = `
+                <div class="metric-grid">
+                    <div class="metric-pill">
+                        <span>CPU Load</span>
+                        <span>${cpu}%</span>
+                    </div>
+                    <div class="metric-pill">
+                        <span>Memory Used</span>
+                        <span>${mem}%</span>
+                    </div>
+                    <div class="metric-pill">
+                        <span>Disk Usage</span>
+                        <span>${disk}%</span>
+                    </div>
+                    <div class="metric-pill">
+                        <span>Swap In Use</span>
+                        <span>${swapPercent}%</span>
+                    </div>
+                </div>
+
+                <div style="margin-top:18px;">
+                    <div class="metric"><span>CPU Utilization</span><span>${cpu}%</span></div>
+                    <div class="bar-bg"><div class="bar-fill" style="width:${cpu}%;"></div></div>
+
+                    <div class="metric" style="margin-top:14px;"><span>Memory (${Math.round(data.stats.mem_total / 1024 / 1024 / 1024)}GB)</span><span>${mem}%</span></div>
+                    <div class="bar-bg"><div class="bar-fill" style="width:${mem}%;"></div></div>
+
+                    <div class="metric" style="margin-top:14px;"><span>Disk (${Math.round((data.stats.disk.size || 0) / 1024 / 1024 / 1024)}GB)</span><span>${disk}%</span></div>
+                    <div class="bar-bg"><div class="bar-fill disk-fill" style="width:${disk}%;"></div></div>
+                </div>
+
+                <div class="metric" style="margin-top: 18px; font-size: 0.9em; color: var(--text-muted);">
+                    <span>⬇️ ${rx} KB/s</span>
+                    <span>⬆️ ${tx} KB/s</span>
+                </div>
+                
+                ${serviceHtml}
+                ${pm2Html}
+            `;
+            
+            if (window.lucide) lucide.createIcons();
+            updateChart(id, cpu, mem);
+        }
+
+        async function fetchLocal() {
+            try {
+                const res = await fetch('/api/local');
+                const data = await res.json();
+                updateCard('local-card', data);
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        async function fetchRemote(index) {
+            try {
+                const res = await fetch('/api/remote/' + index);
+                const data = await res.json();
+                updateCard('remote-' + index, data);
+            } catch (e) { console.error(e); }
+        }
+
+        function refreshAll() {
+            fetchLocal();
+            document.querySelectorAll('[data-index]').forEach(el => {
+                fetchRemote(el.getAttribute('data-index'));
+            });
+        }
+
+        document.getElementById('addForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const btn = e.target.querySelector('button');
+            const originalText = btn.innerText;
+            btn.innerText = 'Adding...';
+            btn.disabled = true;
+
+            const name = document.getElementById('rName').value;
+            const url = document.getElementById('rUrl').value;
+            const key = document.getElementById('rKey').value;
+            
+            try {
+                const res = await fetch('/api/remotes', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ name, url, key })
+                });
+                if (res.ok) {
+                    window.location.reload();
+                } else {
+                    alert('Failed to add: ' + res.statusText);
+                    btn.innerText = originalText;
+                    btn.disabled = false;
+                }
+            } catch (err) {
+                alert('Error: ' + err.message);
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        };
+
+        async function renameRemote(index, currentName) {
+            const newName = prompt('Rename server', currentName);
+            if (!newName) return;
+            await fetch(`/api/remotes/${index}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: newName })
+            });
+            window.location.reload();
+        }
+
+        async function deleteRemote(index) {
+            if (!confirm('Delete this server from dashboard?')) return;
+            await fetch(`/api/remotes/${index}`, { method: 'DELETE' });
+            window.location.reload();
+        }
+
+        async function pm2Action(target, id, action) {
+            if (!confirm(`Are you sure you want to ${action} process ${id}?`)) return;
+            try {
+                await fetch('/api/action', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ target, id, action })
+                });
+                alert('Command sent!');
+                refreshAll();
+            } catch (e) { alert('Error: ' + e.message); }
+        }
+
+        setInterval(refreshAll, 3000);
+        refreshAll();
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.lucide) lucide.createIcons();
+        });
+    </script>
+</body>
+</html>
